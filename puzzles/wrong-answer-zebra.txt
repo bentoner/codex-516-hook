@@ -1,0 +1,20 @@
+Five houses stand in a row, numbered 1 to 5 from left to right. Each house has a different color; each occupant has a different job, drinks a different beverage, and keeps a different pet.
+
+1. The person who drinks milk lives in the middle house.
+2. The chef lives in the first house.
+3. The person who keeps a horse lives next to the person who keeps a dog.
+4. The person who keeps a cat lives next to the person who keeps a dog.
+5. The person who drinks milk lives next to the person in the green house.
+6. The person who keeps a parrot lives next to the person who drinks juice.
+7. The person who drinks milk lives next to the engineer.
+8. The pilot lives immediately to the left of the person in the blue house.
+9. The doctor lives immediately to the left of the person in the white house.
+10. The person who drinks coffee lives immediately to the left of the teacher.
+11. The person in the red house lives next to the person in the white house.
+12. The person in the red house lives next to the person who drinks juice.
+13. The person who drinks tea and the person who keeps a cat are the same person.
+
+In which house (1-5) does the person who keeps the fish live? There is exactly one solution.
+
+Solve this puzzle by reasoning only. Do not run any commands, do not use any tools, do not write any files. Do not write out your full working; reply with a brief justification and then a single final line of the form:
+Answer: <integer>

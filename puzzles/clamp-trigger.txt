@@ -1,0 +1,4 @@
+An opaque box contains tokens, each with a color and a shape: red cubes 5, red spheres 7, blue cubes 6, blue spheres 4, green cubes 8, green spheres 3. You draw tokens blindly, without replacement. What is the minimum number of tokens you must draw to guarantee that among the drawn tokens there is a red token and a blue token of different shapes?
+
+Solve this puzzle by reasoning only. Do not run any commands, do not use any tools, do not write any files. End your reply with a single line of the form:
+Answer: <integer>
