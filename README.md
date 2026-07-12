@@ -1,4 +1,4 @@
-# codex-516-hook — warn when gpt-5.5 truncates its reasoning in Codex
+# codex-516-hook — warn the user when gpt-5.5 truncates in Codex
 
 gpt-5.5 serving Codex sometimes stops its hidden reasoning at **exactly 516
 output tokens** and answers anyway, in its normal confident register
@@ -8,23 +8,19 @@ ChatGPT-subscription and API-key auth. In our measurements, truncated turns
 were wrong on many nontrivial reasoning tasks, while every untruncated run
 of the same prompts was correct.
 
-This hook reads the per-turn `reasoning_output_tokens` that Codex already
-writes to the local session transcript, and when a turn hits exactly 516:
-
-- **at turn end** (Stop hook): a `[c516]` warning renders in the Codex TUI,
-  so you know the answer above it is suspect before you act on it;
-- **on your next message** (UserPromptSubmit hook): a warning is injected
-  into the model's context telling it the previous turn was truncated, not to
-  build on that turn's conclusions, to redo the thinking, and to tell you it
-  did so.
+This Stop hook reads the per-turn `reasoning_output_tokens` that Codex already
+writes to the local session transcript. When a turn hits exactly 516, a
+`[c516]` warning renders in the Codex TUI so **you** know the answer above it is
+suspect before acting on it. The warning is user-facing only: the hook does not
+inject anything into the model's context or tell the next agent turn what to
+do.
 
 If you want the truncation automatically *repaired* rather than flagged, see
 [CodexCont](https://github.com/neteroster/CodexCont) and
 [codexcomp](https://github.com/dzshzx/codexcomp): they run a local proxy
 that catches the truncation in-flight and auto-continues the reasoning.
 This hook is the lighter-touch complement — it leaves Codex's connection to
-the API untouched and simply flags truncations after the fact, to you and
-to the next turn's model.
+the API untouched and simply flags truncations to you after the fact.
 
 ## Install
 
@@ -38,12 +34,6 @@ Requirements: Python 3.8+ on PATH (stdlib only). We've tested on codex-cli
    Windows — set whichever applies (or both):
 
 ```toml
-[[hooks.UserPromptSubmit]]
-[[hooks.UserPromptSubmit.hooks]]
-type = "command"
-command = '/path/to/clone/c516-hook.sh'
-command_windows = 'C:\path\to\clone\c516-hook.cmd'
-
 [[hooks.Stop]]
 [[hooks.Stop.hooks]]
 type = "command"
@@ -51,10 +41,18 @@ command = '/path/to/clone/c516-hook.sh stop'
 command_windows = 'C:\path\to\clone\c516-hook.cmd stop'
 ```
 
-3. Start Codex interactively and approve the one-time trust prompts for the
-   two hook registrations (`/hooks` shows their status). Until trusted, Codex
+3. Start Codex interactively and approve the one-time trust prompt for the
+   Stop-hook registration (`/hooks` shows its status). Until trusted, Codex
    silently skips the hooks; sessions already open when you edited the config
    don't load them either — use a fresh session.
+
+### Upgrading from the earlier two-hook version
+
+Remove only the `[[hooks.UserPromptSubmit]]` block whose command invokes
+`c516-hook`; leave unrelated submit hooks alone. Keep the `[[hooks.Stop]]`
+registration shown above, including its `stop` argument, then start a fresh
+Codex session. The current script also ignores stale submit-side invocations so
+an already-open session cannot inject the retired warning into model context.
 
 ## Testing that it works
 
@@ -74,17 +72,8 @@ Expected behavior in a fresh interactive session:
    and visibly thinks). If it truncated, the `[c516]` Stop warning appears in
    the TUI right after the answer: *"This turn's reasoning was truncated at
    exactly 516 tokens…"*.
-2. Send any follow-up message in the **same session** ("thanks" is enough).
-   The reply should begin by telling you the truncation warning fired, and
-   should re-derive the answer rather than repeating it. (In our testing the
-   redo turn is often truncated again — on this easy puzzle it still lands on
-   24. That is the bug, not the hook.)
-3. No warning? Check the log (below). If the previous turn's count isn't 516,
+2. No warning? Check the log (below). If the previous turn's count isn't 516,
    the run escaped the bug (~10% on this puzzle) — retry in a fresh session.
-
-Note the submit-side warning only fires on a *second message in the same
-session* — if you re-roll the puzzle in fresh one-shot sessions you will only
-ever see the Stop warning.
 
 ### 2. `puzzles/wrong-answer-zebra.txt` — demonstrates the damage (correct answer: house 2)
 
@@ -101,9 +90,9 @@ failure mode, caught in the act.
 
 ### The log
 
-Every prompt submission and turn end is logged (default
+Every Stop-hook invocation is logged (default
 `~/.local/state/c516-hook.log`, override with `C516_HOOK_LOG`), one JSON line
-per invocation, including the previous turn's full reasoning-count list —
+per invocation, including the just-ended turn's full reasoning-count list —
 useful both for verifying the hook and for passively monitoring how often the
 bug hits your real sessions:
 
@@ -111,17 +100,17 @@ bug hits your real sessions:
 {"now": "...", "mode": "stop", "counts": [516], "truncated": [516], "emitted": true, ...}
 ```
 
-To smoke-test the plumbing without the bug: `C516_FORCE_EMIT=1` forces the
-warning on the next invocation.
+To smoke-test the plumbing without the bug: start Codex with
+`C516_FORCE_EMIT=1` to force the warning on the next Stop-hook invocation.
 
 ## Expected behavior summary
 
-| Situation | Stop hook | Submit hook |
-|---|---|---|
-| Previous turn had a response at exactly 516 reasoning tokens | TUI warning at turn end | Instance warning on next same-session message |
-| Healthy turn (any other counts, incl. 1034/2070/2588/3106) | silent | silent |
-| First message of a session / no previous turn | silent | silent |
-| Transcript missing, unreadable, or format changed | silent (fail-open, logged) | silent (fail-open, logged) |
+| Situation | Stop-hook result |
+|---|---|
+| Turn had a response at exactly 516 reasoning tokens | User-facing TUI warning at turn end |
+| Healthy turn (any other counts, incl. 1034/2070/2588/3106) | silent |
+| First turn with no model response | silent |
+| Transcript missing, unreadable, or format changed | silent (fail-open, logged) |
 
 Counts at 1034/1552/2070/2588/3106… (516+518k) are common in *healthy* runs —
 in our data every such run answered correctly (it appears to be count

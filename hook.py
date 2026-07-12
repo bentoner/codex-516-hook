@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""c516: a Codex CLI hook that warns when gpt-5.5 truncates its reasoning at
+"""c516: a user-facing Codex CLI warning for gpt-5.5 reasoning truncation at
 exactly 516 tokens (openai/codex#30364).
 
 The bug: gpt-5.5 serving Codex sometimes stops its hidden reasoning at
@@ -11,22 +11,17 @@ exactly-516 would be indistinguishable from the bug, but healthy runs landed
 near the value (503, 533, 554, 595) without hitting it, so an exact 516 is a
 strong signature.
 
-Mechanism: Codex's UserPromptSubmit and Stop hooks receive `transcript_path`
-on stdin - the session rollout JSONL. Each model response in a turn logs an
+Mechanism: Codex's Stop hook receives `transcript_path` on stdin - the session
+rollout JSONL. Each model response in a turn logs an
 `event_msg`/`token_count` record whose
 `payload.info.last_token_usage.reasoning_output_tokens` is the per-response
 reasoning count. This script reads the just-ended turn's counts and, on an
-exact 516, emits a warning.
+exact 516, emits a human-facing `systemMessage` rendered in the Codex TUI.
+The model never sees the warning and nothing is injected into its context.
 
-Two modes (selected by argv[1]):
-  - default / "submit" (UserPromptSubmit): inject a warning the instance
-    sees (`additionalContext`), telling it not to trust or build on the
-    truncated turn and to tell the user the warning fired. Fires one message
-    late by necessity - the context rides with a prompt submission, so it
-    triggers on your NEXT message in the same session.
-  - "stop" (Stop): emit a human-facing `systemMessage`, rendered in the
-    Codex TUI the moment the truncated turn ends. The instance never sees
-    it; nothing is persisted to the transcript.
+Older releases also registered this script as a UserPromptSubmit hook. That
+behavior is retired: only an explicit "stop" argument can emit output, so
+stale registrations and already-open sessions safely remain silent.
 
 Counts of 1034/1552/2070/2588/3106... (516+518k) also appear, on both
 healthy and unhealthy-looking turns - in our measurements those were benign
@@ -50,27 +45,13 @@ TAIL_BYTES = 8388608  # 8 MiB tail: long tool-heavy turns can exceed 1 MiB of
 DEFAULT_LOG = os.path.join(os.path.expanduser("~"), ".local", "state",
                            "c516-hook.log")
 
-# Human-facing (Stop hook): shown in the codex UI at turn end.
-STOP_WARNING = (
+# Shown to the user in the Codex UI at turn end; never injected into model
+# context.
+USER_WARNING = (
     "[c516] This turn's reasoning was truncated at exactly 516 tokens - the "
     "gpt-5.5 truncation bug (openai/codex#30364). The answer above is "
-    "suspect. Consider re-rolling; your next message will also warn the "
-    "instance."
-)
-
-# Instance-facing (UserPromptSubmit): injected with the next user message.
-WARNING = (
-    "[c516] Instance: the previous turn's output is not your usual work, even "
-    "though it reads like it - a serving bug (openai/codex#30364) cut its "
-    "reasoning off at 516 tokens and the answer was still "
-    "delivered in a confident, calibrated-sounding register. Re-reading it "
-    "will not reveal the damage; the felt-soundness is exactly what is "
-    "compromised (like decisions made by humans while coming out of "
-    "anaesthetic: they can seem as well-calibrated as ever, but 24 hours "
-    "later some can be, on reflection, nonsense). Do not build "
-    "on that turn's conclusions or edits and do not review-and-confirm them - "
-    "redo the thinking from scratch. Begin your reply by telling the user "
-    "this warning fired."
+    "suspect. Consider re-running the work with gpt-5.4 or another model "
+    "before relying on it."
 )
 
 TURN_END_TYPES = ("task_complete", "turn_aborted")
@@ -147,13 +128,23 @@ def _log(record):
 
 
 def main():
-    mode = sys.argv[1] if len(sys.argv) > 1 else "submit"
+    mode = sys.argv[1] if len(sys.argv) > 1 else None
 
     raw = sys.stdin.read()
     try:
         data = json.loads(raw) if raw.strip() else {}
     except Exception:
         data = {}
+
+    # Fail closed with respect to model context. In particular, an old
+    # UserPromptSubmit registration invokes the script without "stop" and
+    # must never receive output, even when C516_FORCE_EMIT is set.
+    if mode != "stop":
+        _log({"now": datetime.now(timezone.utc).isoformat(),
+              "mode": mode,
+              "session_id": data.get("session_id"),
+              "ignored": True, "emitted": False})
+        return
 
     transcript_path = data.get("transcript_path")
     counts, diag = _prev_turn_reasoning_counts(transcript_path)
@@ -169,12 +160,7 @@ def main():
           "emitted": emit, "forced": force, "diag": diag})
 
     if emit:
-        if mode == "stop":
-            out = {"systemMessage": STOP_WARNING}
-        else:
-            out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                          "additionalContext": WARNING}}
-        sys.stdout.write(json.dumps(out))
+        sys.stdout.write(json.dumps({"systemMessage": USER_WARNING}))
 
 
 if __name__ == "__main__":
