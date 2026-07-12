@@ -65,15 +65,13 @@ def _read_tail(path):
         return f.read().decode("utf-8", "replace")
 
 
-def _prev_turn_reasoning_counts(transcript_path):
-    """Reasoning-token counts of every model response in the previous turn.
+def _turn_reasoning_counts(transcript_path):
+    """Reasoning-token counts of every response in the turn that just ended.
 
-    At UserPromptSubmit time the new turn's task_started is usually already
-    in the rollout; at Stop time it is not. Reverse scan handles both: skip
-    the current turn's markers, collect token_count events belonging to the
-    previous turn, and stop at that turn's task_started (or after crossing a
-    second turn-end marker, so an empty aborted turn never attributes an
-    older turn's counts). Returns (counts, diag)."""
+    Reverse-scan the rollout, collecting token_count events back to that
+    turn's task_started marker. Crossing two turn-end markers without finding
+    counts stops the scan so an empty aborted turn never inherits an older
+    turn's counts. Returns (counts, diag)."""
     diag = {"exists": False, "lines": 0, "stop": None}
     counts = []
     if not transcript_path or not os.path.exists(transcript_path):
@@ -147,7 +145,7 @@ def main():
         return
 
     transcript_path = data.get("transcript_path")
-    counts, diag = _prev_turn_reasoning_counts(transcript_path)
+    counts, diag = _turn_reasoning_counts(transcript_path)
     truncated = [c for c in counts if c in TRUNCATION_VALUES]
     force = bool(os.environ.get("C516_FORCE_EMIT"))
     emit = bool(truncated) or force

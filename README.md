@@ -151,7 +151,7 @@ actual answer, which is where the wrong-answer correlation was measured.
 The warning text is calibrated to the final-response case, so when it fires
 treat it as an upper bound on alarm: the log line's `counts` list shows
 where the 516s sat (last element = the answer-writing response). A natural
-refinement would be to soften the injected message when the hits were
+refinement would be to soften the displayed warning when the hits were
 mid-turn only; we haven't shipped that because we haven't yet tested it in
 live use.
 
